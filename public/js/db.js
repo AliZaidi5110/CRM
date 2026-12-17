@@ -1,4 +1,4 @@
-// CallPro CRM Client-Side IndexedDB Storage
+// Zevriyon Technologies CRM Client-Side IndexedDB Storage
 const CRMDB = {
   dbName: "CallProCRM_DB",
   version: 1,

@@ -1,4 +1,4 @@
-// CallPro CRM Master Application Router & State Manager
+// Zevriyon Technologies CRM Master Application Router & State Manager
 const App = {
   currentRoute: "dashboard",
 
@@ -158,7 +158,7 @@ const App = {
         <div class="table-card" style="width:100%;max-width:440px;padding:32px;box-shadow:var(--shadow-lg);border-color:var(--border-light)">
           <div style="text-align:center;margin-bottom:24px">
             <div class="brand-icon" style="margin:0 auto 12px;width:48px;height:48px;font-size:24px"></div>
-            <h1 style="font-size:22px;font-weight:800;letter-spacing:-0.02em">CallPro CRM</h1>
+            <h1 style="font-size:22px;font-weight:800;letter-spacing:-0.02em">Zevriyon Technologies</h1>
             <p style="color:var(--text-muted);font-size:13px;margin-top:4px">Customer details and team follow-up</p>
           </div>
 
@@ -182,39 +182,9 @@ const App = {
               Sign In to CRM
             </button>
           </form>
-
-          <div style="margin-top:24px;padding-top:20px;border-top:1px solid var(--border-subtle)">
-            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-dim);letter-spacing:0.06em;margin-bottom:10px;text-align:center">
-              Quick Test Accounts (Click to Fill)
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <button class="btn btn-secondary btn-sm" onclick="App.fillDemoLogin('admin', 'admin123')">
-                ️ Super Admin
-              </button>
-              <button class="btn btn-secondary btn-sm" onclick="App.fillDemoLogin('leader_a', 'leader123')">
-                 Team Leader A
-              </button>
-              <button class="btn btn-secondary btn-sm" onclick="App.fillDemoLogin('agent_ali', 'agent123')">
-                 Ali Khan
-              </button>
-              <button class="btn btn-secondary btn-sm" onclick="App.fillDemoLogin('agent_ahmed', 'agent123')">
-                 Ahmed Raza
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     `;
-  },
-
-  fillDemoLogin(u, p) {
-    const userEl = document.getElementById("login-username");
-    const passEl = document.getElementById("login-password");
-    if (userEl && passEl) {
-      userEl.value = u;
-      passEl.value = p;
-      this.handleLoginSubmit(new Event("submit"));
-    }
   },
 
   togglePasswordVisibility(inputId, button) {

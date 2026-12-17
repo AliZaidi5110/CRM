@@ -30,5 +30,5 @@ function loadCRM() {
 export default function CRM() {
   const error = useRef<HTMLParagraphElement>(null);
   useEffect(() => { loadCRM().catch(e => { if (error.current) error.current.textContent = e.message; }); }, []);
-  return <><div id="app-root"><div style={{padding:48,textAlign:'center'}}>Loading CallPro CRM…</div></div><p ref={error} role="alert" /></>;
+  return <><div id="app-root"><div style={{padding:48,textAlign:'center'}}>Loading Zevriyon Technologies…</div></div><p ref={error} role="alert" /></>;
 }

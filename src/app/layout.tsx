@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 export const metadata: Metadata = {
-  title: 'CallPro CRM — Customer & Follow-up Management',
-  description: 'Customer records, team assignments, callbacks and business administration.',
+  title: 'Zevriyon Technologies — CRM',
+  description: 'Zevriyon Technologies customer records, team assignments, callbacks and business administration.',
   manifest: '/manifest.json'
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {

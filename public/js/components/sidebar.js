@@ -22,7 +22,7 @@ const Sidebar = {
         <div class="sidebar-header">
           <div class="brand-icon">CRM</div>
           <div class="brand-text">
-            <h1>CallPro CRM</h1>
+            <h1>Zevriyon Technologies</h1>
             <span>Customer Workspace</span>
           </div>
         </div>

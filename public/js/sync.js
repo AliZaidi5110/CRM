@@ -1,4 +1,4 @@
-// CallPro CRM Offline Synchronization Engine
+// Zevriyon Technologies CRM Offline Synchronization Engine
 const SyncEngine = {
   isOnline: navigator.onLine,
   isSimulatedOffline: false,

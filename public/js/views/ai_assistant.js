@@ -10,7 +10,7 @@ const AiAssistantView = {
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-size:20px"></span>
           <div>
-            <h3 style="font-size:15px;font-weight:700">CallPro AI Assistant</h3>
+            <h3 style="font-size:15px;font-weight:700">Zevriyon Technologies Assistant</h3>
             <span style="font-size:11px;color:var(--accent-cyan);font-weight:600">Enterprise CRM Intelligence</span>
           </div>
         </div>
@@ -25,7 +25,7 @@ const AiAssistantView = {
 
       <div id="ai-chat-messages" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px">
         <div style="background:var(--bg-main);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;font-size:13px;line-height:1.4">
-           Hello! I am your CallPro AI assistant. Ask me questions like:
+           Hello! I am your Zevriyon Technologies assistant. Ask me questions like:
           <ul style="margin:8px 0 0 16px;color:var(--text-muted);font-size:12px">
             <li>"Show my callbacks for today"</li>
             <li>"Summarize ABC Restaurant"</li>

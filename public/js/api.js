@@ -1,4 +1,4 @@
-// CallPro CRM API Client
+// Zevriyon Technologies CRM API Client
 const API = {
   baseUrl: "/api",
 

@@ -1,4 +1,4 @@
-// CallPro CRM Authentication & Authorization Module
+// Zevriyon Technologies CRM Authentication & Authorization Module
 const Auth = {
   currentUser: null,
 

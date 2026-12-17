@@ -217,7 +217,7 @@ const UsersView = {
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Email Address *</label>
-              <input type="email" id="nu-email" class="form-control" placeholder="john@callpro.com" />
+              <input type="email" id="nu-email" class="form-control" placeholder="name@example.com" />
             </div>
             <div class="form-group">
               <label class="form-label">Initial Password *</label>

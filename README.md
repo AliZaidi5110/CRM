@@ -1,6 +1,6 @@
-# CallPro CRM — Next.js
+# Zevriyon Technologies CRM — Next.js
 
-CallPro now runs on Next.js 16, React 19 and TypeScript. All `/api/*` endpoints execute in Node.js; Python and Flask are not part of the runtime. Existing screen controllers, styling, hash links and the IndexedDB cache are retained behind a Next.js client component. Individual screens have not been rewritten into React components.
+Zevriyon Technologies CRM runs on Next.js 16, React 19 and TypeScript. All `/api/*` endpoints execute in Node.js; Python and Flask are not part of the runtime. Existing screen controllers, styling, hash links and the IndexedDB cache are retained behind a Next.js client component. Individual screens have not been rewritten into React components.
 
 ## Run locally
 
@@ -29,6 +29,8 @@ For existing records, take a consistent SQLite backup, configure the target conn
 Uploaded documents are separate from database rows. Upload existing files from `uploads/contracts` into the private bucket with their stored filenames before using cloud downloads. Real PostgreSQL migration and Supabase Storage require verification with a configured project; local tests do not prove external connectivity.
 
 Vercel never falls back to local SQLite for CRM records. Without the cloud database or signing key, authenticated operations return HTTP 503. Cloud documents use Supabase Storage; local development uses the uploads directory.
+
+If login reports "Cloud database is not connected", set `DATABASE_URL` in the Vercel project's Production environment to the Supabase PostgreSQL session-pooler connection string, including the database password. Also set `JWT_SECRET_KEY` to a random signing key of at least 32 bytes, then redeploy; changes to environment variables apply to new deployments. `/api/health` reports whether these two settings are present, but does not test the database connection or verify its tables. Initialize a fresh database or migrate existing records explicitly before signing in. Use your existing CRM account or the administrator created during initialization; there are no built-in demo credentials.
 
 ## Workflows
 
