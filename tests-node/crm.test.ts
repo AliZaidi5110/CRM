@@ -124,3 +124,60 @@ test('contract create/update and quote tiers retain their API contracts',async()
   const low=await api('POST','rebuttals/calculate',{turnover:4999},'alice'),high=await api('POST','rebuttals/calculate',{turnover:5000},'alice');
   assert.equal(low.data.shift4.applied_rate,1.25);assert.equal(high.data.shift4.applied_rate,.7);
 });
+
+async function createTeamlessLead(username:string,phone:string){
+  const role=(await all('roles','name=?',['agent']))[0];
+  users[username]=await insert('users',{username,email:`${username}@example.test`,full_name:username,password_hash:await bcrypt.hash('Testing12345!',4),role_id:role.id,is_active:true});
+  const session=await api('POST','auth/login',{username,password:'Testing12345!'},'anonymous');
+  assert.equal(session.status,200);tokens[username]=session.data.token;
+  const result=await api('POST','customers',{full_name:`Lead for ${username}`,phone},username);
+  assert.equal(result.status,201);assert.equal(result.data.customer.assigned_team_id,null);
+  return result.data.customer;
+}
+
+test('sharing without an agent team returns actionable setup advice without modifying the lead',async()=>{
+  const customer=await createTeamlessLead('unassigned-share','07700901001');
+  const assignmentCount=(await all('lead_assignments')).length;
+  const conversationCount=(await all('conversations')).length;
+  const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id},'unassigned-share');
+  assert.equal(response.status,400);assert.match(response.data.message,/agent to a team with an active Team Lead/);
+  assert.equal((await all('lead_assignments')).length,assignmentCount);
+  assert.equal((await all('conversations')).length,conversationCount);
+  assert.equal((await one('customers',customer.id)).assigned_team_id,null);
+});
+
+test('an existing teamless lead uses its owner current team when shared by an administrator',async()=>{
+  const customer=await createTeamlessLead('new-team-share','07700901002');
+  await insert('team_members',{team_id:team.id,user_id:users['new-team-share'].id,is_primary:true});
+  const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id});
+  assert.equal(response.status,200);
+  assert.equal(response.data.assignment.to_user_id,users.leader.id);
+  assert.equal(response.data.assignment.to_team_id,team.id);
+  assert.equal(response.data.assignment.status,'PENDING_LEADER_REVIEW');
+  const saved=await one('customers',customer.id);
+  assert.equal(saved.assigned_team_id,team.id);assert.equal(saved.assigned_agent_id,users['new-team-share'].id);
+  assert.equal((await api('GET',`customers/${customer.id}`,undefined,'leader')).status,200);
+  assert.equal((await api('GET',`customers/${customer.id}`,undefined,'outside')).status,403);
+});
+
+test('sharing rejects missing, inactive, deleted or incorrectly assigned team leaders and unavailable teams',async()=>{
+  const customer=await createTeamlessLead('invalid-leader-share','07700901003');
+  const role=(await all('roles','name=?',['team_leader']))[0];
+  const inactive=await insert('users',{username:'inactive-share-leader',email:'inactive-share-leader@example.test',full_name:'Inactive leader',password_hash:await bcrypt.hash('Testing12345!',4),role_id:role.id,is_active:false});
+  const deleted=await insert('users',{username:'deleted-share-leader',email:'deleted-share-leader@example.test',full_name:'Deleted leader',password_hash:await bcrypt.hash('Testing12345!',4),role_id:role.id,is_active:true,deleted_at:new Date().toISOString()});
+  const target=await insert('teams',{name:'Incomplete sharing team',is_active:true});
+  await insert('team_members',{team_id:target.id,user_id:users['invalid-leader-share'].id,is_primary:true});
+  const assignmentCount=(await all('lead_assignments')).length;
+  for(const leader_id of [null,inactive.id,deleted.id,users.alice.id]){
+    await update('teams',target.id,{team_leader_id:leader_id});
+    const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id},'invalid-leader-share');
+    assert.equal(response.status,400);assert.match(response.data.message,/active Team Lead/);
+  }
+  for(const state of [{is_active:false,deleted_at:null},{is_active:true,deleted_at:new Date().toISOString()}]){
+    await update('teams',target.id,{team_leader_id:users.leader.id,...state});
+    const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id},'invalid-leader-share');
+    assert.equal(response.status,400);assert.match(response.data.message,/team is unavailable/);
+  }
+  assert.equal((await all('lead_assignments')).length,assignmentCount);
+  assert.equal((await one('customers',customer.id)).assigned_team_id,null);
+});

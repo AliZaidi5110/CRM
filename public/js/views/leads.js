@@ -97,8 +97,8 @@ const LeadsView = {
       openModal({
         title: "Share lead with Team Lead",
         content:
-          '<div class="assignment-help-note"><strong>Your Team Lead is selected automatically.</strong>' +
-          '<span>The lead and its pending callbacks will appear in the Team Lead team queue.</span></div>' +
+          '<div class="assignment-help-note"><strong>Your Team Lead is selected from the assigned team.</strong>' +
+          '<span>A team with an active Team Lead is required. Sharing keeps the current lead owner.</span></div>' +
           '<div class="form-group"><label class="form-label">Customer</label>' +
           '<input id="asgn-leader-customer" class="form-control" disabled /></div>' +
           '<div class="form-group"><label class="form-label">Reason for follow-up</label>' +

@@ -87,9 +87,22 @@ export async function assign(user:Row,data:Row,action:string){
     const transfer=await insert('lead_transfers',{customer_id:c.id,from_agent_id:user.id,target_type:'team',target_id:team.id,reason:data.reason||'Cross-team transfer',notes:data.notes});
     await audit(user,'LEAD_TRANSFER_REQUESTED','CUSTOMER',c.id,`Transfer requested to ${team.name}`);return {transfer};
   }
-  const team=await one('teams',action==='assign-to-leader'?(c.assigned_team_id||user.team_id):(data.team_id||data.target_team_id||c.assigned_team_id));
+  let team_id=action==='assign-to-leader'?c.assigned_team_id:(data.team_id||data.target_team_id||c.assigned_team_id);
+  if(action==='assign-to-leader'&&!team_id&&c.assigned_agent_id){
+    // Older leads can have no team even after their owner joins one. Resolve
+    // the owner's current team, including when an administrator shares it.
+    const memberships=await all('team_members','user_id=?',[c.assigned_agent_id]);
+    team_id=(memberships.find(member=>member.is_primary)||memberships[0])?.team_id;
+  }
+  if(!team_id)throw new HttpError(400,'Assign this lead or its agent to a team with an active Team Lead before sharing.');
+  const team=(await all('teams','id=?',[team_id]))[0];
+  if(!team||team.deleted_at||!team.is_active)throw new HttpError(400,'The selected team is unavailable. Ask an administrator to update the team assignment.');
   let target_id=c.assigned_agent_id;
-  if(action==='assign-to-leader') {if(!team.team_leader_id)throw new HttpError(400,'No Team Leader configured for this team');}
+  if(action==='assign-to-leader') {
+    const leader=team.team_leader_id?(await all('users','id=?',[team.team_leader_id]))[0]:null;
+    const role=leader?(await all('roles','id=?',[leader.role_id]))[0]:null;
+    if(!leader||!leader.is_active||leader.deleted_at||!['team_leader','super_admin'].includes(role?.name))throw new HttpError(400,'This team needs an active Team Lead before leads can be shared. Ask an administrator to update the team.');
+  }
   else{
     if(user.role==='agent')throw new HttpError(403,'A team leader must reassign leads');
     if(user.role==='team_leader'&&!(await teamIDs(user)).includes(team.id))throw new HttpError(403,'Cannot reassign outside your teams');
