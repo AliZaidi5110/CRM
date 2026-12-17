@@ -15,6 +15,7 @@ For a fresh database, copy `.env.example` to `.env.local`, set `ADMIN_EMAIL` and
 Set these server-only environment variables in Vercel:
 
 - `DATABASE_URL`: Supabase PostgreSQL session-pooler connection string using `postgresql://...`, not SQLAlchemy's `postgresql+psycopg://...`.
+- `DATABASE_SSL_CA`: optional PEM root CA certificate from Supabase Database Settings when the connection reports `SELF_SIGNED_CERT_IN_CHAIN`. Paste the full certificate or use literal `\n` between lines. With this setting, remove SSL query options from `DATABASE_URL`; the CRM explicitly verifies the certificate and hostname using the supplied CA. The migration command uses the same TLS settings.
 - `JWT_SECRET_KEY`: random signing key of at least 32 bytes.
 - `SUPABASE_URL`: project URL.
 - `SUPABASE_SERVICE_ROLE_KEY`: server-side Storage credential. Never use a `NEXT_PUBLIC_` prefix or expose it in browser code.

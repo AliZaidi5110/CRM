@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import schemaData from './schema.json';
+import { postgresConfig } from './postgres-config';
 
 // Legacy SQLAlchemy timestamps are UTC without a zone. Interpret them consistently
 // in Node regardless of the operating system's timezone.
@@ -32,7 +33,7 @@ function localDB() {
   return sqlite;
 }
 export function getPool() {
-  return pool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000,
+  return pool ??= new Pool({ ...postgresConfig(), max: 5, idleTimeoutMillis: 10000,
     connectionTimeoutMillis: 10000 });
 }
 function pgSQL(sql: string) { let n = 0; return sql.replace(/\?/g, () => `$${++n}`); }
