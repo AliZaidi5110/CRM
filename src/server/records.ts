@@ -80,39 +80,83 @@ export async function logCall(user:Row,data:Row){
   if(data.callback_date&&data.callback_time)await schedule(user,{customer_id:c.id,scheduled_at:`${data.callback_date}T${data.callback_time}`,reason:data.callback_reason||`Follow-up after call (${call.outcome})`,notes:data.notes});
   await audit(user,'CALL_LOGGED','CALL',call.id,`Logged call for ${c.full_name}`);return {call,conversation};
 }
+async function reviewManager(c:Row):Promise<{manager:Row;team:Row}>{
+  let team:Row|undefined;
+  const configuredManager=process.env.LEAD_REVIEW_MANAGER_ID?.trim();
+  if(configuredManager){
+    team=(await all('teams','team_leader_id=? AND is_active=? AND deleted_at IS NULL',[configuredManager,true]))[0];
+  }else{
+    let team_id=c.assigned_team_id;
+    if(!team_id&&c.assigned_agent_id){
+      const memberships=await all('team_members','user_id=?',[c.assigned_agent_id]);
+      team_id=(memberships.find(member=>member.is_primary)||memberships[0])?.team_id;
+    }
+    if(!team_id)throw new HttpError(400,'Assign this lead or its agent to a team with an active Team Lead before sharing.');
+    team=(await all('teams','id=?',[team_id]))[0];
+  }
+  if(!team||team.deleted_at||!team.is_active)throw new HttpError(400,'The selected team is unavailable. Ask an administrator to update the team assignment.');
+  const manager=team.team_leader_id?(await all('users','id=?',[team.team_leader_id]))[0]:null;
+  const role=manager?(await all('roles','id=?',[manager.role_id]))[0]:null;
+  if(!manager||!manager.is_active||manager.deleted_at||!['team_leader','super_admin'].includes(role?.name))throw new HttpError(400,'This team needs an active Team Lead before leads can be shared. Ask an administrator to update the team.');
+  return {manager,team};
+}
+
+async function shareForReview(user:Row,c:Row,data:Row){
+  const recipient=data.recipient??'team_lead';
+  if(!['admin','team_lead','both'].includes(recipient))throw new HttpError(400,'Choose Admin, the Team Lead, or both as the review recipient.');
+  const targets:{user:Row;team_id:string|null}[]=[];
+  let managerTeam:Row|undefined;
+  // Resolve every requested recipient before writing, so "both" cannot leave
+  // a partial handover when one recipient is unavailable.
+  if(recipient==='team_lead'||recipient==='both'){
+    const resolved=await reviewManager(c);managerTeam=resolved.team;
+    targets.push({user:resolved.manager,team_id:resolved.team.id});
+  }
+  if(recipient==='admin'||recipient==='both'){
+    const adminRole=(await all('roles','name=?',['super_admin']))[0];
+    const admins=adminRole?await all('users','role_id=? AND is_active=? AND deleted_at IS NULL',[adminRole.id,true]):[];
+    if(!admins.length)throw new HttpError(400,'No active administrator is available to review this lead.');
+    for(const admin of admins)if(!targets.some(target=>target.user.id===admin.id))targets.push({user:admin,team_id:c.assigned_team_id||null});
+  }
+  const assignments:Row[]=[];
+  for(const target of targets){
+    const existing=(await all('lead_assignments','customer_id=? AND to_user_id=? AND assigned_by_id=? AND status=?',[c.id,target.user.id,user.id,'PENDING_LEADER_REVIEW']))[0];
+    const details={reason:data.reason,notes:data.notes,priority:data.priority||c.priority};
+    assignments.push(existing?await update('lead_assignments',existing.id,details):await insert('lead_assignments',{
+      customer_id:c.id,from_user_id:c.assigned_agent_id,to_user_id:target.user.id,from_team_id:c.assigned_team_id,
+      to_team_id:target.team_id,assigned_by_id:user.id,...details,status:'PENDING_LEADER_REVIEW'
+    }));
+  }
+  await update('customers',c.id,{...(managerTeam?{assigned_team_id:managerTeam.id}:{}),updated_by_id:user.id});
+  const destination=recipient==='admin'?'Admin':recipient==='both'?'Admin and Team Lead':'Team Lead';
+  await insert('conversations',{customer_id:c.id,agent_id:user.id,interaction_type:'ASSIGNED_TO_LEADER',summary:`Lead shared with ${destination} by ${user.full_name}`,notes:data.notes});
+  await audit(user,'LEAD_ASSIGNED','CUSTOMER',c.id,`Lead shared with ${destination}`,{recipient,recipient_ids:targets.map(target=>target.user.id)});
+  return {assignment:assignments[0],assignments,recipient};
+}
+
 export async function assign(user:Row,data:Row,action:string){
   permission(user,action==='transfer'?'leads.transfer':'leads.assign');const c=await customerFor(user,data.customer_id);
+  if(action==='assign-to-leader')return shareForReview(user,c,data);
   if(action==='transfer'){
     const team=await one('teams',data.target_team_id);if(team.deleted_at||!team.is_active)throw new HttpError(400,'Target team is unavailable');
     const transfer=await insert('lead_transfers',{customer_id:c.id,from_agent_id:user.id,target_type:'team',target_id:team.id,reason:data.reason||'Cross-team transfer',notes:data.notes});
     await audit(user,'LEAD_TRANSFER_REQUESTED','CUSTOMER',c.id,`Transfer requested to ${team.name}`);return {transfer};
   }
-  let team_id=action==='assign-to-leader'?c.assigned_team_id:(data.team_id||data.target_team_id||c.assigned_team_id);
-  if(action==='assign-to-leader'&&!team_id&&c.assigned_agent_id){
-    // Older leads can have no team even after their owner joins one. Resolve
-    // the owner's current team, including when an administrator shares it.
-    const memberships=await all('team_members','user_id=?',[c.assigned_agent_id]);
-    team_id=(memberships.find(member=>member.is_primary)||memberships[0])?.team_id;
-  }
-  if(!team_id)throw new HttpError(400,'Assign this lead or its agent to a team with an active Team Lead before sharing.');
+  const team_id=data.team_id||data.target_team_id||c.assigned_team_id;
+  if(!team_id)throw new HttpError(400,'Choose a team before reassigning this lead.');
   const team=(await all('teams','id=?',[team_id]))[0];
   if(!team||team.deleted_at||!team.is_active)throw new HttpError(400,'The selected team is unavailable. Ask an administrator to update the team assignment.');
   let target_id=c.assigned_agent_id;
-  if(action==='assign-to-leader') {
-    const leader=team.team_leader_id?(await all('users','id=?',[team.team_leader_id]))[0]:null;
-    const role=leader?(await all('roles','id=?',[leader.role_id]))[0]:null;
-    if(!leader||!leader.is_active||leader.deleted_at||!['team_leader','super_admin'].includes(role?.name))throw new HttpError(400,'This team needs an active Team Lead before leads can be shared. Ask an administrator to update the team.');
-  }
-  else{
+  {
     if(user.role==='agent')throw new HttpError(403,'A team leader must reassign leads');
     if(user.role==='team_leader'&&!(await teamIDs(user)).includes(team.id))throw new HttpError(403,'Cannot reassign outside your teams');
     target_id=data.agent_id||data.target_agent_id||null;
     if(target_id){const target=await one('users',target_id);if(!target.is_active||target.deleted_at||!(await all('team_members','user_id=? AND team_id=?',[target_id,team.id])).length)throw new HttpError(400,'Select an active member of the target team');}
   }
-  const assignment=await insert('lead_assignments',{customer_id:c.id,from_user_id:c.assigned_agent_id,to_user_id:action==='assign-to-leader'?team.team_leader_id:target_id,
+  const assignment=await insert('lead_assignments',{customer_id:c.id,from_user_id:c.assigned_agent_id,to_user_id:target_id,
     from_team_id:c.assigned_team_id,to_team_id:team.id,assigned_by_id:user.id,reason:data.reason,notes:data.notes,priority:data.priority||c.priority,
-    status:action==='assign-to-leader'?'PENDING_LEADER_REVIEW':'ACCEPTED'});
+    status:'ACCEPTED'});
   await update('customers',c.id,{assigned_team_id:team.id,assigned_agent_id:target_id,updated_by_id:user.id});
-  await insert('conversations',{customer_id:c.id,agent_id:user.id,interaction_type:action==='assign-to-leader'?'ASSIGNED_TO_LEADER':'LEAD_REASSIGNED',summary:action==='assign-to-leader'?`Lead shared with Team Lead by ${user.full_name}`:`Lead reassigned by ${user.full_name}. ${data.reason||''}`,notes:data.notes});
+  await insert('conversations',{customer_id:c.id,agent_id:user.id,interaction_type:'LEAD_REASSIGNED',summary:`Lead reassigned by ${user.full_name}. ${data.reason||''}`,notes:data.notes});
   await audit(user,'LEAD_ASSIGNED','CUSTOMER',c.id,`Lead ${action} by ${user.full_name}`);return {assignment};
 }

@@ -10,7 +10,7 @@ import { userDTO, bcrypt } from '../src/server/auth';
 
 const dir=mkdtempSync(path.join(tmpdir(),'crm-next-test-'));
 process.env.SQLITE_PATH=path.join(dir,'test.db');process.env.JWT_SECRET_KEY='test-only-signing-secret-that-is-long-enough';
-delete process.env.DATABASE_URL;delete process.env.VERCEL;
+delete process.env.DATABASE_URL;delete process.env.VERCEL;delete process.env.LEAD_REVIEW_MANAGER_ID;delete process.env.LEAD_REVIEW_MANAGER_LABEL;
 const tokens:Record<string,string>={},users:Record<string,any>={};let team:any,other:any,lead:any;
 async function api(method:string,endpoint:string,body?:any,as='admin'){
   const isForm=body instanceof FormData;
@@ -180,4 +180,81 @@ test('sharing rejects missing, inactive, deleted or incorrectly assigned team le
   }
   assert.equal((await all('lead_assignments')).length,assignmentCount);
   assert.equal((await one('customers',customer.id)).assigned_team_id,null);
+});
+
+test('Admin-only sharing works without a team and does not add a Team Lead review',async()=>{
+  const customer=await createTeamlessLead('admin-review-share','07700901101');
+  const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id,recipient:'admin',reason:'Admin review'},'admin-review-share');
+  assert.equal(response.status,200);assert.equal(response.data.assignments.length,1);
+  assert.equal(response.data.assignment.to_user_id,users.admin.id);
+  const saved=await one('customers',customer.id);
+  assert.equal(saved.assigned_agent_id,users['admin-review-share'].id);assert.equal(saved.assigned_team_id,null);
+  const adminQueue=(await api('GET','assignments/pending')).data.pending;
+  assert.equal(adminQueue.filter((row:any)=>row.customer_id===customer.id).length,1);
+  assert.deepEqual(adminQueue.find((row:any)=>row.customer_id===customer.id).recipient_names,['Admin']);
+  const leaderQueue=(await api('GET','assignments/pending',undefined,'leader')).data.pending;
+  assert.ok(!leaderQueue.some((row:any)=>row.customer_id===customer.id));
+});
+
+test('the designated manager receives a selected review regardless of the owner previous team',async()=>{
+  const customer=await createTeamlessLead('global-manager-share','07700901102');
+  await update('customers',customer.id,{assigned_team_id:other.id});
+  process.env.LEAD_REVIEW_MANAGER_ID=` ${users.leader.id}\n`;
+  try{
+    const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id,recipient:'team_lead'},'global-manager-share');
+    assert.equal(response.status,200);assert.equal(response.data.assignments.length,1);
+    assert.equal(response.data.assignment.to_user_id,users.leader.id);
+    assert.equal((await one('customers',customer.id)).assigned_team_id,team.id);
+    assert.equal((await one('customers',customer.id)).assigned_agent_id,users['global-manager-share'].id);
+    assert.equal((await api('GET',`customers/${customer.id}`,undefined,'leader')).status,200);
+    assert.equal((await api('GET',`customers/${customer.id}`)).status,200);
+  }finally{delete process.env.LEAD_REVIEW_MANAGER_ID;}
+});
+
+test('Both creates a review for Admin and manager, deduplicates retries and displays one queue row',async()=>{
+  const customer=await createTeamlessLead('both-review-share','07700901103');
+  process.env.LEAD_REVIEW_MANAGER_ID=users.leader.id;process.env.LEAD_REVIEW_MANAGER_LABEL=' Hammad\n';
+  try{
+    const body={customer_id:customer.id,recipient:'both',reason:'Both reviewers',target_user_id:users.bob.id};
+    const first=await api('POST','assignments/assign-to-leader',body,'both-review-share');
+    assert.equal(first.status,200);assert.equal(first.data.assignments.length,2);
+    assert.deepEqual(first.data.assignments.map((row:any)=>row.to_user_id).sort(),[users.admin.id,users.leader.id].sort());
+    assert.equal((await api('POST','assignments/assign-to-leader',body,'both-review-share')).status,200);
+    assert.equal((await all('lead_assignments','customer_id=?',[customer.id])).length,2);
+    assert.equal((await one('customers',customer.id)).assigned_agent_id,users['both-review-share'].id);
+    const adminQueue=(await api('GET','assignments/pending')).data.pending.filter((row:any)=>row.customer_id===customer.id);
+    const leaderQueue=(await api('GET','assignments/pending',undefined,'leader')).data.pending.filter((row:any)=>row.customer_id===customer.id);
+    assert.equal(adminQueue.length,1);assert.equal(leaderQueue.length,1);
+    assert.equal(adminQueue[0].to_user_id,users.admin.id);assert.equal(leaderQueue[0].to_user_id,users.leader.id);
+    assert.deepEqual(adminQueue[0].recipient_names.sort(),['Admin','Hammad']);
+    assert.deepEqual(leaderQueue[0].recipient_names.sort(),['Admin','Hammad']);
+    assert.deepEqual((await api('GET','assignments/pending',undefined,'both-review-share')).data.pending,[]);
+  }finally{delete process.env.LEAD_REVIEW_MANAGER_ID;delete process.env.LEAD_REVIEW_MANAGER_LABEL;}
+});
+
+test('invalid choices and unavailable recipients never leave partial handovers',async()=>{
+  const customer=await createTeamlessLead('invalid-recipient-share','07700901104');
+  const initialAssignments=(await all('lead_assignments')).length;
+  const initialConversations=(await all('conversations')).length;
+  for(const recipient of ['',users.bob.id,'everyone']){
+    const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id,recipient},'invalid-recipient-share');
+    assert.equal(response.status,400);
+  }
+  const managerRole=(await all('roles','name=?',['team_leader']))[0];
+  const inactive=await insert('users',{username:'unavailable-review-manager',email:'unavailable-review-manager@example.test',full_name:'Unavailable manager',password_hash:await bcrypt.hash('Testing12345!',4),role_id:managerRole.id,is_active:false});
+  await insert('teams',{name:'Unavailable manager team',team_leader_id:inactive.id,is_active:true});
+  process.env.LEAD_REVIEW_MANAGER_ID=inactive.id;
+  try{
+    const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id,recipient:'both'},'invalid-recipient-share');
+    assert.equal(response.status,400);
+  }finally{delete process.env.LEAD_REVIEW_MANAGER_ID;}
+  await update('users',users.admin.id,{is_active:false});
+  try{
+    const response=await api('POST','assignments/assign-to-leader',{customer_id:customer.id,recipient:'admin'},'invalid-recipient-share');
+    assert.equal(response.status,400);assert.match(response.data.message,/No active administrator/);
+  }finally{await update('users',users.admin.id,{is_active:true});}
+  assert.equal((await all('lead_assignments')).length,initialAssignments);
+  assert.equal((await all('conversations')).length,initialConversations);
+  assert.equal((await one('customers',customer.id)).assigned_team_id,null);
+  assert.equal((await api('POST','assignments/assign-to-leader',{customer_id:customer.id,recipient:'both'},'outside')).status,403);
 });

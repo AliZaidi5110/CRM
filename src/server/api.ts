@@ -147,7 +147,25 @@ export async function dispatch(user:Row,path:string[],method:string,data:Row,par
   if(resource==='callbacks')return callbacksRoute(user,id,action,method,data);
   if(resource==='admin')return adminRoute(user,path.slice(1),method,data,form,params);
   if(resource==='assignments'){
-    if(id==='pending'&&method==='GET')return {pending:user.role==='agent'?[]:await Promise.all((await all('lead_assignments','status=?',['PENDING_LEADER_REVIEW'],'created_at DESC')).filter(a=>user.role==='super_admin'||a.to_user_id===user.id).map(a=>relatedDTO('lead_assignments',a)))};
+    if(id==='pending'&&method==='GET'){
+      if(user.role==='agent')return {pending:[]};
+      const groups=new Map<string,Row[]>();
+      for(const row of await all('lead_assignments','status=?',['PENDING_LEADER_REVIEW'],'created_at DESC'))groups.set(row.customer_id,[...(groups.get(row.customer_id)||[]),row]);
+      const users=await all('users'),roles=await all('roles');
+      const pending=await Promise.all([...groups.values()].map(async rows=>{
+        if(user.role!=='super_admin'&&!rows.some(row=>row.to_user_id===user.id))return null;
+        const customer=await one('customers',rows[0].customer_id);
+        if(!await canAccess(user,customer))return null;
+        const selected=rows.find(row=>row.to_user_id===user.id)||rows[0];
+        const recipient_names=[...new Set(rows.map(row=>{
+          const target=users.find(target=>target.id===row.to_user_id);
+          if(roles.find(role=>role.id===target?.role_id)?.name==='super_admin')return 'Admin';
+          return target?.id===process.env.LEAD_REVIEW_MANAGER_ID?.trim()?(process.env.LEAD_REVIEW_MANAGER_LABEL?.trim()||'Manager'):(target?.full_name||target?.username||'Team Lead');
+        }))];
+        return {...await relatedDTO('lead_assignments',selected),recipient_names};
+      }));
+      return {pending:pending.filter(row=>row!==null)};
+    }
     if(['assign-to-leader','reassign','transfer'].includes(id)&&method==='POST')return {message:'Lead assignment updated',...await assign(user,data,id)};
   }
   if(resource==='audit'&&method==='GET'){

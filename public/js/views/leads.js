@@ -95,21 +95,25 @@ const LeadsView = {
       }
       this.assignmentCustomerId = customerId;
       openModal({
-        title: "Share lead with Team Lead",
+        title: "Share lead for review",
         content:
-          '<div class="assignment-help-note"><strong>Your Team Lead is selected from the assigned team.</strong>' +
-          '<span>A team with an active Team Lead is required. Sharing keeps the current lead owner.</span></div>' +
+          '<div class="assignment-help-note"><strong>Choose who should review this lead.</strong>' +
+          '<span>The agent remains the owner. Admin always retains full CRM access.</span></div>' +
           '<div class="form-group"><label class="form-label">Customer</label>' +
           '<input id="asgn-leader-customer" class="form-control" disabled /></div>' +
+          '<div class="form-group"><label class="form-label">Send for review to</label>' +
+          '<select id="asgn-review-recipient" class="form-control" required><option value="">Choose a recipient...</option>' +
+          '<option value="admin">Admin</option><option value="team_lead">Hammad</option>' +
+          '<option value="both">Both (Admin + Hammad)</option></select></div>' +
           '<div class="form-group"><label class="form-label">Reason for follow-up</label>' +
-          '<input id="asgn-leader-reason" class="form-control" value="Needs Team Lead follow-up" /></div>' +
+          '<input id="asgn-leader-reason" class="form-control" value="Needs follow-up review" /></div>' +
           '<div class="form-group"><label class="form-label">Priority</label>' +
           '<select id="asgn-leader-priority" class="form-control"><option value="HIGH">High</option>' +
           '<option value="URGENT">Urgent</option><option value="MEDIUM">Medium</option></select></div>' +
-          '<div class="form-group"><label class="form-label">Notes for Team Lead</label>' +
-          '<textarea id="asgn-leader-notes" class="form-control" placeholder="What should the Team Lead know?"></textarea></div>',
+          '<div class="form-group"><label class="form-label">Notes for reviewer</label>' +
+          '<textarea id="asgn-leader-notes" class="form-control" placeholder="What should the reviewer know?"></textarea></div>',
         footer: '<button class="btn btn-secondary" onclick="closeModal()">Cancel</button>' +
-          '<button class="btn btn-primary" onclick="LeadsView.submitAssignToLeader()">Share with Team Lead</button>'
+          '<button id="asgn-share-submit" class="btn btn-primary" onclick="LeadsView.submitAssignToLeader()">Share lead</button>'
       });
       document.getElementById("asgn-leader-customer").value =
         customer.full_name + " (" + (customer.company_name || "No Company") + ")";
@@ -119,8 +123,15 @@ const LeadsView = {
   },
 
   async submitAssignToLeader() {
+    if (this.sharingInProgress) return;
+    const recipient = document.getElementById("asgn-review-recipient").value;
+    if (!recipient) { showToast("Choose recipient", "Select Admin, Hammad, or both.", "warning"); return; }
+    this.sharingInProgress = true;
+    const button = document.getElementById("asgn-share-submit");
+    if (button) button.disabled = true;
     const payload = {
       customer_id: this.assignmentCustomerId,
+      recipient,
       reason: document.getElementById("asgn-leader-reason").value.trim(),
       priority: document.getElementById("asgn-leader-priority").value,
       notes: document.getElementById("asgn-leader-notes").value.trim()
@@ -132,10 +143,14 @@ const LeadsView = {
         await SyncEngine.enqueueMutation("CREATE", "ASSIGNMENT", null, payload);
       }
       closeModal();
-      showToast("Shared with Team Lead", "The lead and pending callbacks are now in the team queue.", "success");
+      const label = {admin: "Admin", team_lead: "Hammad", both: "Admin and Hammad"}[recipient];
+      showToast("Lead shared", `Sent to ${label} for review. The agent remains the owner.`, "success");
       await this.fetchLeads();
     } catch (err) {
       showToast("Assignment Error", err.message, "error");
+    } finally {
+      this.sharingInProgress = false;
+      if (button) button.disabled = false;
     }
   },
 

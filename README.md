@@ -20,6 +20,7 @@ Set these server-only environment variables in Vercel:
 - `SUPABASE_URL`: project URL.
 - `SUPABASE_SERVICE_ROLE_KEY`: server-side Storage credential. Never use a `NEXT_PUBLIC_` prefix or expose it in browser code.
 - `SUPABASE_STORAGE_BUCKET`: defaults to `crm-contracts`. Create a private bucket with that name.
+- `LEAD_REVIEW_MANAGER_ID`: the user ID of the designated active lead manager. Agent handovers can select Admin, Hammad, or both. `LEAD_REVIEW_MANAGER_LABEL` supplies the manager's review-queue label. Without a designated manager, Team Lead handovers use the lead's team or its owner's current team.
 
 Use Supabase's supplied connection/TLS parameters. Certificate verification is not disabled. Choose a region close to the database. Initialization and migration are explicit administrator operations, not build steps.
 
@@ -36,6 +37,8 @@ If login reports "Cloud database is not connected", set `DATABASE_URL` in the Ve
 ## Workflows
 
 The Node.js backend covers authentication and account lockout; roles; lead search, duplicate detection, profiles and deal closing; calls and callback completion; assignments and transfers; users and teams; dashboards and audit logs; CSV import/export; contracts and documents; expenses; payroll; employee sales and commissions; and monthly statistics.
+
+Lead handovers preserve the agent owner. Admin-only handovers enter active administrators' review queues; manager handovers enter the designated manager's queue; Both creates one handover per recipient atomically. Review lists show one row per customer with its recipients, while administrators retain company-wide access for every selection. The browser requires an explicit recipient choice and keeps that choice when a handover is queued offline.
 
 Offline bootstrap and queued mutations remain available. Successful retries are recognized; stale customer edits return conflicts and preserve server records for review. Telephony remains a simulation and the assistant remains rule-based, as in the original project. No real telephone or language-model provider is connected.
 

@@ -9,7 +9,7 @@ const LeadTransferView = {
       <div class="dashboard-header">
         <div>
           <h2 style="font-size:22px;font-weight:800;letter-spacing:-0.02em">Lead Sharing & Transfers</h2>
-          <p style="color:var(--text-muted);font-size:13.5px">Share a customer with your Team Lead for support. New leads are also visible to Admin.</p>
+          <p style="color:var(--text-muted);font-size:13.5px">Send a lead to Admin, Hammad, or both for review. The agent remains the owner.</p>
         </div>
       </div>
 
@@ -41,7 +41,7 @@ const LeadTransferView = {
 
       <div class="table-card">
         <div class="table-header-toolbar">
-          <h3 style="font-size:15px;font-weight:700">Share with your Team Lead</h3>
+          <h3 style="font-size:15px;font-weight:700">Share a lead for review</h3>
         </div>
         <div class="lead-transfer-form">
           <div class="form-row">
@@ -58,6 +58,16 @@ const LeadTransferView = {
           </div>
 
           <div class="form-group">
+            <label class="form-label">Send for review to</label>
+            <select id="transfer-recipient" class="form-control" required>
+              <option value="">Choose a recipient...</option>
+              <option value="admin">Admin</option>
+              <option value="team_lead">Hammad</option>
+              <option value="both">Both (Admin + Hammad)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
             <label class="form-label">Reason for sharing</label>
             <input type="text" id="transfer-reason" class="form-control" placeholder="e.g. Commercial account segment over £50k turnover, requires specialist team" />
           </div>
@@ -67,7 +77,7 @@ const LeadTransferView = {
             <textarea id="transfer-notes" class="form-control" placeholder="Context, details of conversations, key requirements..."></textarea>
           </div>
 
-          <button class="btn btn-primary" onclick="LeadTransferView.submitTransferRequest()">
+          <button id="transfer-share-submit" class="btn btn-primary" onclick="LeadTransferView.submitTransferRequest()">
             Submit Request
           </button>
         </div>
@@ -97,7 +107,7 @@ const LeadTransferView = {
         if (tbody) {
           const list = pending.pending || [];
           if (list.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-dim)">No leads currently awaiting Team Leader review.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-dim)">No leads currently awaiting review.</td></tr>`;
           } else {
             tbody.innerHTML = list.map(item => `
               <tr>
@@ -107,7 +117,7 @@ const LeadTransferView = {
                   <div class="review-customer-company">${item.customer_company || 'Individual customer'}</div>
                 </td>
                 <td data-label="Submitted by">${item.from_user_name || 'Agent'}</td>
-                <td data-label="Reason">${item.reason || 'No reason provided'}</td>
+                <td data-label="Reason">${item.reason || 'No reason provided'}<div style="font-size:12px;color:var(--text-muted)">Reviewers: ${this.escapeText((item.recipient_names || [item.to_user_name || 'Team Lead']).join(', '))}</div></td>
                 <td data-label="Priority"><span class="badge badge-priority-high">${item.priority || 'Medium'}</span></td>
                 <td data-label="Actions" class="review-action-cell">
                   <div class="lead-review-actions">
@@ -178,10 +188,16 @@ const LeadTransferView = {
     }
   },
 
+  escapeText(value) {
+    return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  },
+
   async submitTransferRequest() {
+    if (this.sharingInProgress) return;
     const custId = document.getElementById("transfer-cust-select").value;
     const reason = document.getElementById("transfer-reason").value.trim();
     const notes = document.getElementById("transfer-notes").value.trim();
+    const recipient = document.getElementById("transfer-recipient").value;
 
     if (!custId) {
       showToast("Select Customer", "Please choose a customer to transfer", "warning");
@@ -191,13 +207,21 @@ const LeadTransferView = {
       showToast("Reason Required", "Please specify the transfer reason", "warning");
       return;
     }
+    if (!recipient) { showToast("Choose recipient", "Select Admin, Hammad, or both.", "warning"); return; }
+    this.sharingInProgress = true;
+    const button = document.getElementById("transfer-share-submit");
+    if (button) button.disabled = true;
 
     try {
-      await API.post("/assignments/assign-to-leader", { customer_id: custId, reason, notes, priority: "HIGH" });
-      showToast("Shared with Team Lead", "The lead remains in your list, and Admin can see it as well.", "success");
+      await API.post("/assignments/assign-to-leader", { customer_id: custId, recipient, reason, notes, priority: "HIGH" });
+      const label = {admin: "Admin", team_lead: "Hammad", both: "Admin and Hammad"}[recipient];
+      showToast("Lead shared", `Sent to ${label} for review. The agent remains the owner.`, "success");
       this.render(document.getElementById("main-viewport-content"));
     } catch (err) {
       showToast("Error", err.message, "error");
+    } finally {
+      this.sharingInProgress = false;
+      if (button) button.disabled = false;
     }
   }
 };
